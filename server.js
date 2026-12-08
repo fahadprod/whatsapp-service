@@ -505,6 +505,7 @@ app.get('/qr', (req, res) => {
 app.get('/health', (req, res) => {
     res.json({
         status: 'ok',
+        build: 'phone-fix-v3',
         whatsappReady: isReady,
         isInitializing: isInitializing,
         hasQR: !!qrCodeData,
@@ -640,6 +641,7 @@ https://expirel.com/dashboard/habits/all
 
 // Route for habit reminders
 app.post('/send-habit', async (req, res) => {
+    let step = 'validate';
     try {
         if (!isReady) {
             if (!isInitializing) {
@@ -676,13 +678,21 @@ app.post('/send-habit', async (req, res) => {
             });
         }
 
-        // Confirm the number is on WhatsApp and use the JID WhatsApp returns
-        const [lookup] = (await sock.onWhatsApp(phoneNumber)) || [];
-        if (!lookup?.exists) {
-            return res.status(400).json({
-                success: false,
-                error: 'Phone number is not registered on WhatsApp'
-            });
+        // Confirm the number is on WhatsApp and use the JID WhatsApp returns.
+        // If the lookup itself fails (WhatsApp/Baileys error), fall back to sending directly.
+        step = 'lookup';
+        let targetJid = phoneNumber;
+        try {
+            const [lookup] = (await sock.onWhatsApp(phoneNumber)) || [];
+            if (!lookup?.exists) {
+                return res.status(400).json({
+                    success: false,
+                    error: 'Phone number is not registered on WhatsApp'
+                });
+            }
+            if (lookup.jid) targetJid = lookup.jid;
+        } catch (lookupError) {
+            console.error(`⚠️ onWhatsApp lookup failed for ${phoneNumber}: ${lookupError.message} - sending directly`);
         }
 
         const message = formatHabitMessage(data);
@@ -690,7 +700,8 @@ app.post('/send-habit', async (req, res) => {
         console.log(`📱 Sending habit reminder to: ${data.phone_number}`);
         console.log(`   Habit: ${data.habit_icon || '📝'} ${data.habit_name}`);
 
-        await sock.sendMessage(lookup.jid, { text: message });
+        step = 'send';
+        await sock.sendMessage(targetJid, { text: message });
 
         console.log(`✅ Habit reminder sent to ${data.phone_number}`);
 
@@ -705,10 +716,11 @@ app.post('/send-habit', async (req, res) => {
         });
 
     } catch (error) {
-        console.error('❌ Error sending habit reminder:', error.message);
+        console.error(`❌ Error sending habit reminder (step: ${step}, number: ${req.body?.phone_number}):`, error.message);
+        console.error(error.stack);
         res.status(500).json({
             success: false,
-            error: error.message
+            error: `${step} failed: ${error.message}`
         });
     }
 });
