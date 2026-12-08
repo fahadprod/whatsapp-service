@@ -27,6 +27,15 @@ if (!fs.existsSync(authDir)) {
     fs.mkdirSync(authDir, { recursive: true });
 }
 
+// Installed Baileys version (shown in /health and startup log)
+let baileysVersion = 'unknown';
+try {
+    baileysVersion = JSON.parse(
+        fs.readFileSync(path.join(__dirname, 'node_modules', '@whiskeysockets', 'baileys', 'package.json'), 'utf8')
+    ).version;
+} catch (e) { /* ignore */ }
+console.log('📦 Baileys version:', baileysVersion);
+
 console.log('╔═══════════════════════════════════════════════════╗');
 console.log('║   🚀 Expirel WhatsApp Service (Baileys)          ║');
 console.log('╚═══════════════════════════════════════════════════╝\n');
@@ -505,7 +514,8 @@ app.get('/qr', (req, res) => {
 app.get('/health', (req, res) => {
     res.json({
         status: 'ok',
-        build: 'phone-fix-v3',
+        build: 'phone-fix-v4',
+        baileysVersion: baileysVersion,
         whatsappReady: isReady,
         isInitializing: isInitializing,
         hasQR: !!qrCodeData,

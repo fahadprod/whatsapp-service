@@ -14,7 +14,7 @@
   "license": "ISC",
   "description": "Expirel WhatsApp Service with Baileys",
   "dependencies": {
-    "@whiskeysockets/baileys": "^6.4.0",
+    "@whiskeysockets/baileys": "^6.7.24",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
     "express": "^5.1.0",
