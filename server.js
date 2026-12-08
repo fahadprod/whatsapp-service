@@ -188,13 +188,36 @@ setInterval(async () => {
     }
 }, 300000); // Every 5 minutes
 
-// Format phone number
-function formatPhoneNumber(phone) {
-    let cleaned = phone.replace(/\D/g, '');
-    if (!cleaned.startsWith('92')) {
-        cleaned = '92' + cleaned;
+// Normalize to international digits (default country: Pakistan, 92)
+// Returns null when the number cannot be a valid phone number.
+function normalizePhoneNumber(phone) {
+    const raw = String(phone || '').trim();
+    let digits = raw.replace(/\D/g, '');
+    let international = raw.startsWith('+');          // "+44 7911 123456" already has a country code
+    if (digits.startsWith('00')) {                    // 0092300... -> 92300...
+        digits = digits.slice(2);
+        international = true;
     }
-    return `${cleaned}@s.whatsapp.net`;
+
+    // Pakistan trunk-zero typo after the country code: 920300... -> 92300...
+    if (digits.startsWith('920')) digits = '92' + digits.slice(3);
+
+    // Only for old numbers saved WITHOUT a country code: assume Pakistan
+    if (!international) {
+        if (digits.startsWith('0')) digits = '92' + digits.slice(1);                      // 0300...  -> 92300...
+        else if (digits.length === 10 && digits.startsWith('3')) digits = '92' + digits;  // 300...   -> 92300...
+    }
+
+    // Pakistani numbers are 92 + 10 digits; anything else must be 8-15 digits
+    if (digits.startsWith('92') && digits.length !== 12) return null;
+    if (digits.length < 8 || digits.length > 15) return null;
+    return digits;
+}
+
+// Format phone number -> WhatsApp JID (or null if invalid)
+function formatPhoneNumber(phone) {
+    const n = normalizePhoneNumber(phone);
+    return n ? `${n}@s.whatsapp.net` : null;
 }
 
 // Format expiry message
@@ -543,6 +566,13 @@ app.post('/send', async (req, res) => {
         }
 
         const phoneNumber = formatPhoneNumber(data.phone_number);
+        if (!phoneNumber) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid phone number format'
+            });
+        }
+
         const message = formatExpiryMessage(data);
 
         console.log(`📱 Sending to: ${data.phone_number}`);
@@ -639,12 +669,28 @@ app.post('/send-habit', async (req, res) => {
         }
 
         const phoneNumber = formatPhoneNumber(data.phone_number);
+        if (!phoneNumber) {
+            return res.status(400).json({
+                success: false,
+                error: 'Invalid phone number format'
+            });
+        }
+
+        // Confirm the number is on WhatsApp and use the JID WhatsApp returns
+        const [lookup] = (await sock.onWhatsApp(phoneNumber)) || [];
+        if (!lookup?.exists) {
+            return res.status(400).json({
+                success: false,
+                error: 'Phone number is not registered on WhatsApp'
+            });
+        }
+
         const message = formatHabitMessage(data);
 
         console.log(`📱 Sending habit reminder to: ${data.phone_number}`);
         console.log(`   Habit: ${data.habit_icon || '📝'} ${data.habit_name}`);
 
-        await sock.sendMessage(phoneNumber, { text: message });
+        await sock.sendMessage(lookup.jid, { text: message });
 
         console.log(`✅ Habit reminder sent to ${data.phone_number}`);
 
